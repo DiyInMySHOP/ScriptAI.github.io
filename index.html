@@ -1,0 +1,426 @@
+import { useState, useRef, useCallback } from "react";
+
+const TONES = [
+  { id: "hype", emoji: "🔥", label: "กระตุ้นอยาก", desc: "ดึงดูด สร้าง FOMO" },
+  { id: "trust", emoji: "💝", label: "น่าเชื่อถือ", desc: "อบอุ่น จริงใจ" },
+  { id: "fun", emoji: "😂", label: "ตลก ขำขัน", desc: "เข้าถึงง่าย เป็นกันเอง" },
+  { id: "luxury", emoji: "💎", label: "Premium", desc: "หรูหรา มีคลาส" },
+  { id: "urgent", emoji: "⚡", label: "ด่วน! Urgent", desc: "กระตุ้นตัดสินใจ" },
+];
+
+function CopyBtn({ text }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      onClick={() => { navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); }}
+      style={{
+        display: "flex", alignItems: "center", gap: 6,
+        padding: "6px 14px", borderRadius: 20, fontSize: 12, fontWeight: 600,
+        cursor: "pointer", transition: "all 0.2s", border: "none",
+        background: copied ? "rgba(74,222,128,0.2)" : "rgba(255,255,255,0.08)",
+        color: copied ? "#4ade80" : "rgba(255,255,255,0.5)",
+        fontFamily: "inherit",
+      }}
+    >
+      {copied ? "✓ Copied" : "Copy"}
+    </button>
+  );
+}
+
+function ScriptBlock({ icon, label, badge, content }) {
+  return (
+    <div style={{
+      background: "rgba(255,255,255,0.03)",
+      border: "1px solid rgba(255,255,255,0.07)",
+      borderRadius: 20, overflow: "hidden", marginBottom: 14,
+    }}>
+      <div style={{
+        display: "flex", justifyContent: "space-between", alignItems: "center",
+        padding: "14px 18px", borderBottom: "1px solid rgba(255,255,255,0.05)",
+        background: "rgba(255,255,255,0.02)",
+      }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ fontSize: 18 }}>{icon}</span>
+          <span style={{ fontWeight: 700, fontSize: 13, color: "rgba(255,255,255,0.9)", letterSpacing: 0.5 }}>{label}</span>
+          {badge && (
+            <span style={{
+              fontSize: 10, fontWeight: 700, padding: "3px 10px", borderRadius: 20,
+              background: "rgba(251,146,60,0.2)", color: "#fb923c", letterSpacing: 1,
+            }}>{badge}</span>
+          )}
+        </div>
+        <CopyBtn text={content} />
+      </div>
+      <div style={{ padding: "16px 18px" }}>
+        <p style={{ fontSize: 13.5, lineHeight: 2, color: "rgba(255,255,255,0.75)", whiteSpace: "pre-wrap", margin: 0 }}>
+          {content}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const [apiKey, setApiKey] = useState("");
+  const [showKey, setShowKey] = useState(false);
+  const [image, setImage] = useState(null);
+  const [imageBase64, setImageBase64] = useState(null);
+  const [imageMime, setImageMime] = useState("image/jpeg");
+  const [tone, setTone] = useState(TONES[0]);
+  const [extra, setExtra] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+  const [dragOver, setDragOver] = useState(false);
+  const fileRef = useRef();
+
+  const handleFile = useCallback((file) => {
+    if (!file?.type.startsWith("image/")) return;
+    setImage(URL.createObjectURL(file));
+    setImageMime(file.type);
+    setResult(null); setError("");
+    const r = new FileReader();
+    r.onload = (e) => setImageBase64(e.target.result.split(",")[1]);
+    r.readAsDataURL(file);
+  }, []);
+
+  const generate = async () => {
+    if (!imageBase64 || !apiKey.trim()) { setError("ใส่ API Key และอัปโหลดรูปก่อนนะครับ"); return; }
+    setLoading(true); setError(""); setResult(null);
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-6",
+          max_tokens: 2000,
+          system: "คุณคือผู้เชี่ยวชาญสคริปขายสินค้า TikTok ตอบเป็น JSON เท่านั้น ห้ามมี markdown",
+          messages: [{
+            role: "user",
+            content: [
+              { type: "image", source: { type: "base64", media_type: imageMime, data: imageBase64 } },
+              { type: "text", text: `วิเคราะห์สินค้าในรูป สร้างสคริปขาย tone: ${tone.label}${extra ? ` ข้อมูลเพิ่ม: ${extra}` : ""}\nตอบ JSON: {"productName":"...","productDesc":"...","short":"สคริป 15-30วิ","long":"สคริป 60วิ (hook→ปัญหา→solution→CTA)","caption":"caption+hashtag","hooks":["hook1","hook2","hook3"]}` }
+            ]
+          }]
+        })
+      });
+      if (!res.ok) { const e = await res.json(); throw new Error(e.error?.message || "API Error"); }
+      const data = await res.json();
+      setResult(JSON.parse(data.content[0].text.replace(/```json|```/g, "").trim()));
+    } catch (e) { setError(e.message); }
+    finally { setLoading(false); }
+  };
+
+  return (
+    <div style={{
+      minHeight: "100vh", fontFamily: "'Segoe UI', system-ui, sans-serif",
+      background: "linear-gradient(135deg, #0d0d1a 0%, #0a0a15 50%, #0d0d1a 100%)",
+      color: "white",
+    }}>
+      <style>{`
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.5} }
+        @keyframes slideUp { from{opacity:0;transform:translateY(24px)} to{opacity:1;transform:translateY(0)} }
+        @keyframes shimmer { 0%{background-position:-200% 0} 100%{background-position:200% 0} }
+        * { box-sizing: border-box; }
+        input, textarea { font-family: inherit; }
+        button { font-family: inherit; }
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
+      `}</style>
+
+      {/* Ambient glow */}
+      <div style={{ position: "fixed", inset: 0, pointerEvents: "none", overflow: "hidden", zIndex: 0 }}>
+        <div style={{ position: "absolute", top: -200, left: "20%", width: 600, height: 600, borderRadius: "50%", background: "radial-gradient(circle, rgba(251,146,60,0.06) 0%, transparent 70%)" }} />
+        <div style={{ position: "absolute", bottom: -100, right: "10%", width: 500, height: 500, borderRadius: "50%", background: "radial-gradient(circle, rgba(168,85,247,0.05) 0%, transparent 70%)" }} />
+      </div>
+
+      <div style={{ position: "relative", zIndex: 1, maxWidth: 1100, margin: "0 auto", padding: "32px 24px" }}>
+
+        {/* Header */}
+        <div style={{ textAlign: "center", marginBottom: 48 }}>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
+            <div style={{
+              width: 44, height: 44, borderRadius: 14,
+              background: "linear-gradient(135deg, #fb923c, #f43f5e)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              fontSize: 22, boxShadow: "0 8px 32px rgba(251,146,60,0.3)",
+            }}>✍️</div>
+            <span style={{ fontSize: 28, fontWeight: 800, letterSpacing: -0.5 }}>ScriptAI</span>
+          </div>
+          <p style={{ color: "rgba(255,255,255,0.4)", fontSize: 15, margin: 0 }}>
+            อัปโหลดรูปสินค้า · AI วิเคราะห์ · ได้สคริปขาย TikTok พร้อมใช้
+          </p>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "360px 1fr", gap: 24, alignItems: "start" }}>
+
+          {/* ===== LEFT ===== */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+
+            {/* API Key Card */}
+            <div style={{
+              background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)",
+              borderRadius: 20, padding: 20,
+            }}>
+              <label style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: "#fb923c", display: "block", marginBottom: 10 }}>
+                ANTHROPIC API KEY
+              </label>
+              <div style={{ position: "relative" }}>
+                <input
+                  type={showKey ? "text" : "password"}
+                  value={apiKey}
+                  onChange={e => setApiKey(e.target.value)}
+                  placeholder="sk-ant-api..."
+                  style={{
+                    width: "100%", background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.1)",
+                    borderRadius: 12, padding: "11px 44px 11px 14px", color: "white",
+                    fontSize: 13, outline: "none", transition: "border-color 0.2s",
+                  }}
+                  onFocus={e => e.target.style.borderColor = "rgba(251,146,60,0.5)"}
+                  onBlur={e => e.target.style.borderColor = "rgba(255,255,255,0.1)"}
+                />
+                <button onClick={() => setShowKey(!showKey)} style={{
+                  position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)",
+                  background: "none", border: "none", cursor: "pointer", fontSize: 15, opacity: 0.5,
+                }}>{showKey ? "🙈" : "👁️"}</button>
+              </div>
+              <p style={{ fontSize: 11, color: "rgba(255,255,255,0.2)", marginTop: 8, margin: "8px 0 0" }}>
+                🔒 Key ใช้งานใน session นี้เท่านั้น ไม่ถูกบันทึก
+              </p>
+            </div>
+
+            {/* Image Upload */}
+            <div style={{
+              background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)",
+              borderRadius: 20, padding: 20,
+            }}>
+              <label style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: "#fb923c", display: "block", marginBottom: 12 }}>
+                รูปสินค้า
+              </label>
+              <div
+                onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={e => { e.preventDefault(); setDragOver(false); handleFile(e.dataTransfer.files[0]); }}
+                onClick={() => fileRef.current.click()}
+                style={{
+                  border: `2px dashed ${dragOver ? "rgba(251,146,60,0.6)" : image ? "rgba(251,146,60,0.4)" : "rgba(255,255,255,0.1)"}`,
+                  borderRadius: 16, cursor: "pointer", minHeight: 180,
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  background: dragOver ? "rgba(251,146,60,0.05)" : "rgba(0,0,0,0.2)",
+                  transition: "all 0.2s", overflow: "hidden", position: "relative",
+                }}
+              >
+                {image ? (
+                  <>
+                    <img src={image} style={{ maxHeight: 220, maxWidth: "100%", objectFit: "contain", display: "block" }} />
+                    <div style={{
+                      position: "absolute", inset: 0, background: "rgba(0,0,0,0.6)",
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      opacity: 0, transition: "opacity 0.2s", fontSize: 13, color: "white",
+                    }}
+                      onMouseEnter={e => e.currentTarget.style.opacity = "1"}
+                      onMouseLeave={e => e.currentTarget.style.opacity = "0"}
+                    >🔄 เปลี่ยนรูป</div>
+                  </>
+                ) : (
+                  <div style={{ textAlign: "center", padding: 24 }}>
+                    <div style={{ fontSize: 42, marginBottom: 10 }}>📦</div>
+                    <div style={{ fontSize: 14, color: "rgba(255,255,255,0.5)", marginBottom: 4 }}>ลากรูปมาวางที่นี่</div>
+                    <div style={{ fontSize: 12, color: "rgba(255,255,255,0.2)" }}>หรือคลิกเพื่อเลือกไฟล์</div>
+                  </div>
+                )}
+              </div>
+              <input ref={fileRef} type="file" accept="image/*" onChange={e => handleFile(e.target.files[0])} style={{ display: "none" }} />
+            </div>
+
+            {/* Tone Selector */}
+            <div style={{
+              background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)",
+              borderRadius: 20, padding: 20,
+            }}>
+              <label style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: "#fb923c", display: "block", marginBottom: 12 }}>
+                TONE / สไตล์การขาย
+              </label>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {TONES.map(t => (
+                  <button
+                    key={t.id}
+                    onClick={() => setTone(t)}
+                    style={{
+                      display: "flex", alignItems: "center", gap: 12,
+                      padding: "11px 14px", borderRadius: 12, textAlign: "left",
+                      cursor: "pointer", transition: "all 0.18s", border: "none",
+                      background: tone.id === t.id ? "rgba(251,146,60,0.15)" : "rgba(255,255,255,0.03)",
+                      outline: tone.id === t.id ? "1px solid rgba(251,146,60,0.4)" : "1px solid transparent",
+                    }}
+                  >
+                    <span style={{ fontSize: 20, flexShrink: 0 }}>{t.emoji}</span>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: tone.id === t.id ? "#fb923c" : "rgba(255,255,255,0.8)" }}>{t.label}</div>
+                      <div style={{ fontSize: 11, color: "rgba(255,255,255,0.3)", marginTop: 1 }}>{t.desc}</div>
+                    </div>
+                    {tone.id === t.id && (
+                      <div style={{ marginLeft: "auto", width: 8, height: 8, borderRadius: "50%", background: "#fb923c", flexShrink: 0 }} />
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Extra Info */}
+            <div style={{
+              background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)",
+              borderRadius: 20, padding: 20,
+            }}>
+              <label style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: "#fb923c", display: "block", marginBottom: 10 }}>
+                ข้อมูลเพิ่มเติม <span style={{ color: "rgba(255,255,255,0.2)", fontWeight: 400 }}>(ไม่บังคับ)</span>
+              </label>
+              <textarea
+                value={extra}
+                onChange={e => setExtra(e.target.value)}
+                placeholder="เช่น ราคา 299฿, กลุ่มเป้าหมายผู้หญิงอายุ 20-35, จุดเด่นพิเศษ..."
+                rows={3}
+                style={{
+                  width: "100%", background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.1)",
+                  borderRadius: 12, padding: "11px 14px", color: "white", fontSize: 13,
+                  outline: "none", resize: "none", lineHeight: 1.7, transition: "border-color 0.2s",
+                }}
+                onFocus={e => e.target.style.borderColor = "rgba(251,146,60,0.5)"}
+                onBlur={e => e.target.style.borderColor = "rgba(255,255,255,0.1)"}
+              />
+            </div>
+
+            {/* CTA Button */}
+            <button
+              onClick={generate}
+              disabled={loading}
+              style={{
+                padding: "16px 24px", borderRadius: 16, fontSize: 15, fontWeight: 700,
+                cursor: loading ? "not-allowed" : "pointer", border: "none",
+                transition: "all 0.2s", letterSpacing: 0.3,
+                background: loading
+                  ? "rgba(255,255,255,0.06)"
+                  : "linear-gradient(135deg, #fb923c 0%, #f43f5e 100%)",
+                color: loading ? "rgba(255,255,255,0.3)" : "white",
+                boxShadow: loading ? "none" : "0 8px 32px rgba(251,146,60,0.3)",
+                transform: loading ? "none" : "translateY(0)",
+              }}
+              onMouseEnter={e => { if (!loading) e.currentTarget.style.transform = "translateY(-2px)"; }}
+              onMouseLeave={e => { e.currentTarget.style.transform = "translateY(0)"; }}
+            >
+              {loading
+                ? <span style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
+                    <span style={{ width: 18, height: 18, border: "2px solid rgba(255,255,255,0.2)", borderTop: "2px solid rgba(255,255,255,0.5)", borderRadius: "50%", display: "inline-block", animation: "spin 0.8s linear infinite" }} />
+                    กำลังสร้างสคริป...
+                  </span>
+                : "✍️  สร้างสคริปขาย"
+              }
+            </button>
+
+            {error && (
+              <div style={{
+                background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.2)",
+                borderRadius: 14, padding: "12px 16px", fontSize: 13, color: "#f87171",
+              }}>⚠️ {error}</div>
+            )}
+          </div>
+
+          {/* ===== RIGHT ===== */}
+          <div>
+            {!result && !loading && (
+              <div style={{
+                height: 500, display: "flex", flexDirection: "column", alignItems: "center",
+                justifyContent: "center", borderRadius: 24,
+                border: "1px dashed rgba(255,255,255,0.06)",
+                background: "rgba(255,255,255,0.01)",
+              }}>
+                <div style={{ fontSize: 64, marginBottom: 16, opacity: 0.3 }}>🎬</div>
+                <div style={{ fontSize: 15, color: "rgba(255,255,255,0.2)", textAlign: "center", lineHeight: 1.8 }}>
+                  อัปโหลดรูปสินค้า<br />แล้วกด สร้างสคริปขาย
+                </div>
+              </div>
+            )}
+
+            {loading && (
+              <div style={{
+                height: 500, display: "flex", flexDirection: "column", alignItems: "center",
+                justifyContent: "center", gap: 20, borderRadius: 24,
+                border: "1px solid rgba(255,255,255,0.06)", background: "rgba(255,255,255,0.01)",
+              }}>
+                <div style={{
+                  width: 56, height: 56, borderRadius: "50%",
+                  border: "3px solid rgba(251,146,60,0.1)",
+                  borderTop: "3px solid #fb923c",
+                  animation: "spin 0.9s linear infinite",
+                }} />
+                <div style={{ color: "rgba(255,255,255,0.3)", fontSize: 14 }}>
+                  AI กำลังวิเคราะห์รูปและเขียนสคริป...
+                </div>
+              </div>
+            )}
+
+            {result && (
+              <div style={{ animation: "slideUp 0.5s ease" }}>
+                {/* Product Banner */}
+                <div style={{
+                  background: "linear-gradient(135deg, rgba(251,146,60,0.12), rgba(244,63,94,0.08))",
+                  border: "1px solid rgba(251,146,60,0.2)", borderRadius: 20, padding: "20px 24px",
+                  marginBottom: 20, display: "flex", alignItems: "center", gap: 16,
+                }}>
+                  {image && <img src={image} style={{ width: 56, height: 56, objectFit: "cover", borderRadius: 12, flexShrink: 0 }} />}
+                  <div>
+                    <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 4 }}>📦 {result.productName}</div>
+                    <div style={{ fontSize: 13, color: "rgba(255,255,255,0.5)", lineHeight: 1.5 }}>{result.productDesc}</div>
+                  </div>
+                  <div style={{
+                    marginLeft: "auto", padding: "6px 14px", borderRadius: 20,
+                    background: "rgba(74,222,128,0.15)", border: "1px solid rgba(74,222,128,0.2)",
+                    fontSize: 12, color: "#4ade80", fontWeight: 700, flexShrink: 0,
+                  }}>✓ พร้อมใช้</div>
+                </div>
+
+                <ScriptBlock icon="⚡" label="TikTok / Reels สั้น" badge="15-30 วิ" content={result.short} />
+                <ScriptBlock icon="🎬" label="วิดีโอยาว" badge="60 วิ" content={result.long} />
+                <ScriptBlock icon="📝" label="Caption + Hashtag" content={result.caption} />
+
+                {/* Hooks */}
+                <div style={{
+                  background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)",
+                  borderRadius: 20, overflow: "hidden",
+                }}>
+                  <div style={{
+                    padding: "14px 18px", borderBottom: "1px solid rgba(255,255,255,0.05)",
+                    background: "rgba(255,255,255,0.02)",
+                    fontSize: 13, fontWeight: 700, color: "rgba(255,255,255,0.9)", letterSpacing: 0.5,
+                  }}>
+                    🎣 Hook Options — เลือกใช้ได้เลย
+                  </div>
+                  <div style={{ padding: "14px 18px", display: "flex", flexDirection: "column", gap: 10 }}>
+                    {result.hooks?.map((h, i) => (
+                      <div key={i} style={{
+                        display: "flex", alignItems: "center", gap: 12,
+                        padding: "12px 16px", background: "rgba(0,0,0,0.2)", borderRadius: 12,
+                        border: "1px solid rgba(255,255,255,0.05)",
+                      }}>
+                        <span style={{
+                          width: 24, height: 24, borderRadius: "50%", flexShrink: 0,
+                          background: "rgba(251,146,60,0.15)", color: "#fb923c",
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                          fontSize: 11, fontWeight: 800,
+                        }}>{i + 1}</span>
+                        <span style={{ fontSize: 13.5, color: "rgba(255,255,255,0.75)", flex: 1, lineHeight: 1.6 }}>{h}</span>
+                        <CopyBtn text={h} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
